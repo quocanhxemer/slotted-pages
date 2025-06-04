@@ -10,7 +10,7 @@ ExternalProject_Add(
     rapidjson_src
     PREFIX "vendor/rapidjson"
     GIT_REPOSITORY "https://github.com/tencent/rapidjson"
-    GIT_TAG v1.1.0
+    GIT_TAG master
     TIMEOUT 10
     CONFIGURE_COMMAND ""
     BUILD_COMMAND ""

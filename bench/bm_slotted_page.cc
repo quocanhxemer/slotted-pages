@@ -87,7 +87,7 @@ void SlottedPages(benchmark::State& state) {
    constexpr auto workload_size = 10 * max_records;
 
    std::mt19937_64 engine{0};
-   std::uniform_int_distribution<uint64_t> size{-record_size + 1, record_size};
+   std::uniform_int_distribution<int64_t> size{-static_cast<int64_t>(record_size) + 1, record_size};
    std::uniform_int_distribution<uint64_t> factor{2, 16};
 
    for (auto _ : state) {

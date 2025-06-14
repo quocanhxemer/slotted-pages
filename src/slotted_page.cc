@@ -1,5 +1,7 @@
 #include "moderndbs/slotted_page.h"
 #include <cstring>
+#include <algorithm>
+#include <vector>
 
 using moderndbs::SlottedPage;
 
@@ -31,26 +33,111 @@ const SlottedPage::Slot *SlottedPage::get_slots() const {
 }
 
 uint32_t SlottedPage::get_fragmented_free_space() {
-   // TODO: add your implementation here
-   throw std::logic_error{"not implemented"};
+   uint32_t header_slots_size = sizeof(SlottedPage::Header) + sizeof(SlottedPage::Slot) * header.slot_count;
+   return header.data_start - header_slots_size;
 }
 
 uint16_t SlottedPage::allocate(uint32_t data_size, uint32_t page_size) {
-   // TODO: add your implementation here
-   throw std::logic_error{"not implemented"};
+   uint32_t required_size = data_size;
+
+   uint16_t slot_id = header.first_free_slot;
+   if (slot_id == header.slot_count) {
+      header.slot_count++;
+      header.first_free_slot++;
+      required_size += sizeof(SlottedPage::Slot);
+   } else {
+      for (uint16_t i = slot_id + 1; i < header.slot_count; ++i) {
+         if (get_slots()[i].is_empty()) {
+            header.first_free_slot = i;
+            break;
+         }
+      }
+
+      if (slot_id == header.first_free_slot) {
+         header.first_free_slot = header.slot_count;
+      }
+   }
+   header.free_space -= required_size;
+
+   if (get_fragmented_free_space() < required_size) {
+      compactify(page_size);
+   }
+
+   header.data_start -= data_size;
+   get_slots()[slot_id].set_slot(header.data_start, data_size, false);
+   memset(get_data() + header.data_start, 0x00, data_size);
+   return slot_id;
 }
 
 void SlottedPage::relocate(uint16_t slot_id, uint32_t data_size, uint32_t page_size) {
-   // TODO: add your implementation here
-   throw std::logic_error{"not implemented"};
+   uint32_t old_data_size = get_slots()[slot_id].get_size();
+
+   if (data_size == old_data_size) {
+      return;
+   }
+
+   std::vector<char> buffer(old_data_size);
+   std::memcpy(buffer.data(), get_data() + get_slots()[slot_id].get_offset(), old_data_size);
+
+   if (get_slots()[slot_id].get_offset() == header.data_start) {
+      header.data_start += old_data_size;
+   }
+   header.free_space += old_data_size;
+   get_slots()[slot_id].clear();
+
+   if (get_fragmented_free_space() < data_size) {
+      compactify(page_size);
+   }
+
+   header.data_start -= data_size;
+   header.free_space -= data_size;
+   get_slots()[slot_id].set_slot(header.data_start, data_size, false);
+   std::memcpy(get_data() + header.data_start, buffer.data(), old_data_size);
+   
+   if (data_size > old_data_size) {
+      std::memset(get_data() + header.data_start + old_data_size, 0x00, data_size - old_data_size);
+   }
 }
 
 void SlottedPage::erase(uint16_t slot_id) {
-   // TODO: add your implementation here
-   throw std::logic_error{"not implemented"};
+   header.free_space += get_slots()[slot_id].get_size();
+   if (get_slots()[slot_id].get_offset() == header.data_start) {
+      header.data_start += get_slots()[slot_id].get_size();
+   }
+   get_slots()[slot_id].clear();
+
+   if (slot_id < header.first_free_slot) {
+      header.first_free_slot = slot_id;
+   }
+
+   while (get_slots()[header.slot_count - 1].is_empty() && header.slot_count > 0) {
+      header.slot_count--;
+      header.free_space += sizeof(SlottedPage::Slot);
+   }
 }
 
 void SlottedPage::compactify(uint32_t page_size) {
-   // TODO: add your implementation here
-   throw std::logic_error{"not implemented"};
+   std::vector<SlottedPage::Slot*> slots_with_data;
+   for (uint16_t i = 0; i < header.slot_count; i++) {
+      if (get_slots()[i].is_empty() || get_slots()[i].is_redirect()) continue;
+      slots_with_data.emplace_back(get_slots() + i);
+   }
+
+   std::sort(
+      slots_with_data.begin(), 
+      slots_with_data.end(), 
+      [](const SlottedPage::Slot *a, const SlottedPage::Slot *b) {
+         return a->get_offset() > b->get_offset();
+      }
+   );
+
+   uint32_t compacted_offset = page_size;
+   for (SlottedPage::Slot *slot : slots_with_data) {
+      uint32_t new_offset = compacted_offset - slot->get_size();
+      std::memmove(get_data() + new_offset, get_data() + slot->get_offset(), slot->get_size());
+      slot->set_slot(new_offset, slot->get_size(), slot->is_redirect_target());
+      compacted_offset = new_offset;
+   }
+
+   header.data_start = compacted_offset;
 }

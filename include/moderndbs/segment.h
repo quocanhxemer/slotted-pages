@@ -92,6 +92,9 @@ class FSISegment : public Segment {
 
    /// The table
    schema::Table& table;
+
+   private:
+   std::vector<uint8_t> free_space_inventory;
 };
 
 class SPSegment : public moderndbs::Segment {

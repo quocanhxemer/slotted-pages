@@ -23,6 +23,8 @@ uint8_t FSISegment::encode_free_space(uint32_t free_space) {
          return i - 1;
       }
    }
+
+   return 15;
 }
 
 uint32_t FSISegment::decode_free_space(uint8_t free_space) {

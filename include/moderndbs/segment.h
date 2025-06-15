@@ -94,7 +94,7 @@ class FSISegment : public Segment {
    schema::Table& table;
 
    private:
-   std::vector<uint8_t> free_space_inventory;
+   std::vector<uint32_t> free_space_inventory;
 };
 
 class SPSegment : public moderndbs::Segment {
@@ -145,6 +145,10 @@ class SPSegment : public moderndbs::Segment {
    FSISegment& fsi;
    /// The table
    schema::Table& table;
+
+   private: 
+   // helper function, returns newly redirected TID (if created)
+   std::optional<TID> resize_helper(TID tid, uint32_t new_length);
 };
 
 } // namespace moderndbs

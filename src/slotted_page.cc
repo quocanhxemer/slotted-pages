@@ -38,13 +38,16 @@ uint32_t SlottedPage::get_fragmented_free_space() {
 }
 
 uint16_t SlottedPage::allocate(uint32_t data_size, uint32_t page_size) {
+   compactify(page_size);
+
    uint32_t required_size = data_size;
 
    uint16_t slot_id = header.first_free_slot;
    if (slot_id == header.slot_count) {
+      required_size += sizeof(SlottedPage::Slot);
+
       header.slot_count++;
       header.first_free_slot++;
-      required_size += sizeof(SlottedPage::Slot);
    } else {
       for (uint16_t i = slot_id + 1; i < header.slot_count; ++i) {
          if (get_slots()[i].is_empty()) {
@@ -57,11 +60,8 @@ uint16_t SlottedPage::allocate(uint32_t data_size, uint32_t page_size) {
          header.first_free_slot = header.slot_count;
       }
    }
-   header.free_space -= required_size;
 
-   if (get_fragmented_free_space() < required_size) {
-      compactify(page_size);
-   }
+   header.free_space -= required_size;
 
    header.data_start -= data_size;
    get_slots()[slot_id].set_slot(header.data_start, data_size, false);
@@ -79,30 +79,27 @@ void SlottedPage::relocate(uint16_t slot_id, uint32_t data_size, uint32_t page_s
    std::vector<char> backup_buffer(old_data_size);
    std::memcpy(backup_buffer.data(), get_data() + get_slots()[slot_id].get_offset(), old_data_size);
 
-   erase(slot_id);
-   
-   uint16_t temp = allocate(data_size, page_size);
-   get_slots()[slot_id].set_slot(
-      get_slots()[temp].get_offset(),
-      data_size,
-      _is_redirect_target
-   );
-
-   if (temp != slot_id) {
-      if (slot_id >= header.slot_count) {
-         header.slot_count = slot_id + 1;
-      }
-      get_slots()[temp].clear();
-      if (temp < header.first_free_slot) {
-         header.first_free_slot = temp;
-      }
-      while (get_slots()[header.slot_count - 1].is_empty() && header.slot_count > 0) {
-         header.slot_count--;
-         header.free_space += sizeof(SlottedPage::Slot);
-      }
+   if (get_slots()[slot_id].get_offset() == header.data_start) {
+      header.data_start += old_data_size;
    }
+   header.free_space += old_data_size;
+   get_slots()[slot_id].clear();
 
-   std::memcpy(get_data() + header.data_start, backup_buffer.data(), std::min(old_data_size, data_size));
+   if (get_fragmented_free_space() < data_size) {
+      compactify(page_size);
+   }
+   header.free_space -= data_size;
+   header.data_start -= data_size;
+
+   get_slots()[slot_id].set_slot(
+      header.data_start,
+      data_size,
+      _is_redirect_target);
+
+   std::memcpy(
+      get_data() + header.data_start,
+      backup_buffer.data(),
+      std::min(old_data_size, data_size));
 }
 
 void SlottedPage::erase(uint16_t slot_id) {
@@ -116,6 +113,10 @@ void SlottedPage::erase(uint16_t slot_id) {
       header.first_free_slot = slot_id;
    }
 
+   if (slot_id != header.slot_count - 1) {
+      return;
+   }
+
    while (get_slots()[header.slot_count - 1].is_empty() && header.slot_count > 0) {
       header.slot_count--;
       header.free_space += sizeof(SlottedPage::Slot);
@@ -123,6 +124,10 @@ void SlottedPage::erase(uint16_t slot_id) {
 }
 
 void SlottedPage::compactify(uint32_t page_size) {
+   if (get_fragmented_free_space() == get_free_space()) {
+      return;
+   }
+
    std::vector<SlottedPage::Slot*> slots_with_data;
    for (uint16_t i = 0; i < header.slot_count; i++) {
       if (get_slots()[i].is_empty() || get_slots()[i].is_redirect()) continue;

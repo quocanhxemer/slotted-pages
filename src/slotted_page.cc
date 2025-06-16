@@ -65,7 +65,6 @@ uint16_t SlottedPage::allocate(uint32_t data_size, uint32_t page_size) {
 
    header.data_start -= data_size;
    get_slots()[slot_id].set_slot(header.data_start, data_size, false);
-   memset(get_data() + header.data_start, 0x00, data_size);
    return slot_id;
 }
 
@@ -81,12 +80,27 @@ void SlottedPage::relocate(uint16_t slot_id, uint32_t data_size, uint32_t page_s
    std::memcpy(backup_buffer.data(), get_data() + get_slots()[slot_id].get_offset(), old_data_size);
 
    erase(slot_id);
-   allocate(data_size, page_size);
+   
+   uint16_t temp = allocate(data_size, page_size);
    get_slots()[slot_id].set_slot(
-      get_slots()[slot_id].get_offset(),
+      get_slots()[temp].get_offset(),
       data_size,
       _is_redirect_target
    );
+
+   if (temp != slot_id) {
+      if (slot_id >= header.slot_count) {
+         header.slot_count = slot_id + 1;
+      }
+      get_slots()[temp].clear();
+      if (temp < header.first_free_slot) {
+         header.first_free_slot = temp;
+      }
+      while (get_slots()[header.slot_count - 1].is_empty() && header.slot_count > 0) {
+         header.slot_count--;
+         header.free_space += sizeof(SlottedPage::Slot);
+      }
+   }
 
    std::memcpy(get_data() + header.data_start, backup_buffer.data(), std::min(old_data_size, data_size));
 }

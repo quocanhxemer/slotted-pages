@@ -164,13 +164,15 @@ std::optional<TID> SPSegment::resize_helper(TID tid, uint32_t new_length) {
    BufferFrame& new_page_frame = buffer_manager.fix_page(new_tid.get_page_id(segment_id), true);
    SlottedPage* new_page = reinterpret_cast<SlottedPage*>(new_page_frame.get_data());
 
+   SlottedPage::Slot new_slot = new_page->get_slots()[new_tid.get_slot()];
+   uint32_t new_offset = new_slot.get_offset();
    if (!is_middle_page) {
       std::memcpy(
-         new_page->get_data() + new_page->get_slots()[new_tid.get_slot()].get_offset(),
+         new_page->get_data() + new_offset,
          &tid,
          sizeof(TID));
       std::memcpy(
-         new_page->get_data() + new_page->get_slots()[new_tid.get_slot()].get_offset() + sizeof(TID),
+         new_page->get_data() + new_offset + sizeof(TID),
          back_up_record,
          std::min(new_length - (uint32_t) sizeof(TID), old_space));
    } else {
